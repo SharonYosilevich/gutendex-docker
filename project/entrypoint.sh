@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/sh
 # set -e: אם פקודה כלשהי נכשלת, הסקריפט עוצר מיד.
 # בלי זה, הסקריפט ימשיך גם אחרי שגיאה ועלול להפעיל gunicorn עם DB שבור.
 set -e
@@ -58,11 +58,16 @@ if [ "$BOOK_COUNT" -eq "0" ]; then
 
     # מחלצים את הארכיון ידנית לפני updatecatalog.
     # updatecatalog מחלץ בשקט (stderr ל-/dev/null) - אם tar נכשל, הוא לא יודע.
-    # אנחנו מחלצים קודם עם שגיאות גלויות כדי לוודא ש-cache/epub קיים.
+    # אנחנו מחלצים עם Python's tarfile module - לא צריך bzip2 binary חיצוני,
+    # Python כולל libbz2 support built-in.
     if [ -f "catalog_files/tmp/catalog.tar.bz2" ]; then
         echo "  Extracting catalog archive..."
-        tar xjf catalog_files/tmp/catalog.tar.bz2 -C catalog_files/tmp/
-        echo "  Extraction complete."
+        python -c "
+import tarfile
+with tarfile.open('catalog_files/tmp/catalog.tar.bz2', 'r:bz2') as tf:
+    tf.extractall('catalog_files/tmp/')
+print('  Extraction complete.')
+"
     else
         echo "  WARNING: catalog.tar.bz2 not found at catalog_files/tmp/"
     fi
