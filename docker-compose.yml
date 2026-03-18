@@ -1,0 +1,103 @@
+version: '3.8'
+
+services:
+
+  # ===========================================================
+  # Service 1: PostgreSQL Database
+  # ===========================================================
+  db:
+    image: postgres:14-alpine
+    # alpine = image קטן יותר מ-postgres:14 הרגיל (~80MB vs ~350MB).
+    # 14 = גרסה מפורשת (לא latest) - מונע שגיאות עתידיות מ-breaking changes.
+    environment:
+      POSTGRES_DB: gutendex
+      POSTGRES_USER: gutendex
+      POSTGRES_PASSWORD: gutendex_password
+    volumes:
+      # postgres_data: שומר את הנתונים מחוץ לcontainer.
+      # בלי זה, כל "docker compose down" מוחק את כל הנתונים!
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      # backend בלבד = db לא נגיש מהאינטרנט!
+      # רק web יכול לתקשר עם db (שניהם על backend).
+      - backend
+    restart: unless-stopped
+    healthcheck:
+      # pg_isready בודק שPostgres מוכן לחיבורים (לא רק שהprocess רץ).
+      # -U gutendex -d gutendex: בודק ספציפית שה-user וה-database קיימים.
+      test: ["CMD-SHELL", "pg_isready -U gutendex -d gutendex"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ===========================================================
+  # Service 2: Gutendex Django Application
+  # ===========================================================
+  web:
+    build:
+      context: ./project
+      dockerfile: Dockerfile
+    env_file:
+      # מעביר את כל המשתנים מ-.env כ-environment variables לcontainer.
+      # django-environ קורא אותם מה-environment.
+      - .env
+    volumes:
+      # static_files: volume משותף עם nginx.
+      # web כותב לכאן עם collectstatic, nginx קורא מכאן.
+      - static_files:/var/www/gutendex/static/
+      # mount ה-.env כקובץ פיזי ב-/app/.env.
+      # django-environ 0.4.1 קורא מה-current directory (.env file)
+      # בנוסף לenvironment variables.
+      - ./.env:/app/.env:ro
+    networks:
+      # backend בלבד! web לא נגיש ישירות מהאינטרנט.
+      # nginx (שעל שני ה-networks) הוא הגשר היחיד.
+      - backend
+    depends_on:
+      db:
+        # condition: service_healthy = מחכה לhealthcheck של db לעבור.
+        # ברירת מחדל (service_started) לא מספיקה - Postgres לוקח שניות לאתחל.
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ===========================================================
+  # Service 3: Nginx (Reverse Proxy + Static Files)
+  # ===========================================================
+  nginx:
+    image: nginx:alpine
+    ports:
+      # רק nginx חושף port לעולם החיצוני!
+      # db ו-web נגישים פנימית בלבד.
+      - "80:80"
+    volumes:
+      # nginx.conf: :ro = read-only, nginx לא יכול לשנות את הקובץ.
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      # static_files: :ro = nginx קורא בלבד (web כותב, nginx קורא).
+      - static_files:/var/www/gutendex/static/:ro
+    networks:
+      # nginx על שני ה-networks = הוא הגשר בין "החוץ" ל"פנים".
+      - frontend
+      - backend
+    depends_on:
+      - web
+    restart: unless-stopped
+
+# ===========================================================
+# Volumes
+# ===========================================================
+volumes:
+  postgres_data:
+    # Data persistence לPostgres - שורד docker compose down/up.
+  static_files:
+    # Volume משותף לcollected static files בין web ל-nginx.
+
+# ===========================================================
+# Networks
+# ===========================================================
+networks:
+  frontend:
+    # nginx בלבד - ממשק לעולם החיצוני.
+    driver: bridge
+  backend:
+    # web + db + nginx - תקשורת פנימית מוגנת.
+    driver: bridge

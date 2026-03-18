@@ -1,0 +1,19 @@
+# Git - לא נכנס ל-image (גדול ומיותר)
+.git
+.gitignore
+
+# Python cache - נוצר אוטומטית, לא שייך ל-image
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Environment - סודות! לא אמורים להיות ב-image
+.env
+*.env
+
+# מטא-נתונים
+*.egg-info/
+.DS_Store
+*.log
