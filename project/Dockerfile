@@ -12,13 +12,20 @@ RUN apt-get update && apt-get install -y \
     libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
+# יוצרים virtualenv ב-/opt/venv.
+# venv = סביבה Python מבודדת ועצמאית שניתן להעתיק בשלמותה.
+# זו הדרך הנכונה והאמינה ביותר לmulti-stage builds:
+# במקום --user (שתלוי בהגדרות ה-user ובPATH), venv הוא תיקייה אחת שמכילה הכל.
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
 WORKDIR /app
 
 # מעתיקים requirements.txt לפני שאר הקוד - Docker layer caching:
 # אם requirements.txt לא השתנה, pip install לא ירוץ שוב.
 COPY requirements.txt .
-RUN pip install --no-cache-dir --user -r requirements.txt && \
-    pip install --no-cache-dir --user "gunicorn==20.1.0"
+RUN pip install --no-cache-dir -r requirements.txt && \
+    pip install --no-cache-dir "gunicorn==20.1.0"
 # gunicorn: production WSGI server. לא ב-requirements.txt המקורי
 # כי המקור הניח שרצים עם manage.py runserver (development).
 
@@ -34,6 +41,7 @@ FROM python:3.9-slim
 RUN apt-get update && apt-get install -y \
     libpq5 \
     tar \
+    bzip2 \
     rsync \
     && rm -rf /var/lib/apt/lists/*
 
@@ -47,11 +55,11 @@ RUN useradd --create-home --uid 1000 appuser
 RUN mkdir -p /var/www/gutendex/static /var/www/gutendex/media && \
     chown -R appuser:appuser /var/www/gutendex
 
-WORKDIR /app
+# מעתיקים את ה-venv השלם מה-builder - זה כולל את כל הpackages.
+# /opt/venv הוא תיקייה עצמאית עם Python + כל הpackages בפנים.
+COPY --from=builder /opt/venv /opt/venv
 
-# מעתיקים Python packages מה-builder (לא מתקינים מחדש!).
-# --from=builder קורא מהstage הקודם.
-COPY --from=builder /root/.local /home/appuser/.local
+WORKDIR /app
 
 # מעתיקים את כל קוד הפרויקט עם ownership נכון.
 COPY --chown=appuser:appuser . .
@@ -61,9 +69,10 @@ COPY --chown=appuser:appuser . .
 RUN chmod +x ./entrypoint.sh
 
 # Python environment variables:
-# PYTHONDONTWRITEBYTECODE: לא יוצר קבצי .pyc (מנקה את ה-image)
+# PATH: /opt/venv/bin קודם - Python ישתמש ב-venv ולא ב-system Python.
+# PYTHONDONTWRITEBYTECODE: לא יוצר קבצי .pyc
 # PYTHONUNBUFFERED: לוגים מופיעים מיד ב-docker logs (בלי buffer)
-ENV PATH=/home/appuser/.local/bin:$PATH
+ENV PATH="/opt/venv/bin:$PATH"
 ENV PYTHONPATH=/app
 ENV DJANGO_SETTINGS_MODULE=gutendex.settings
 ENV PYTHONDONTWRITEBYTECODE=1

@@ -54,8 +54,20 @@ BOOK_COUNT=$(python manage.py shell -c "from books.models import Book; print(Boo
 echo "  Found $BOOK_COUNT books in database"
 
 if [ "$BOOK_COUNT" -eq "0" ]; then
-    echo "  No books found. Loading catalog from catalog_files/tmp/catalog.tar.bz2..."
-    echo "  (This may take a few minutes - extracting and processing ~70k books)"
+    echo "  No books found. Preparing catalog..."
+
+    # מחלצים את הארכיון ידנית לפני updatecatalog.
+    # updatecatalog מחלץ בשקט (stderr ל-/dev/null) - אם tar נכשל, הוא לא יודע.
+    # אנחנו מחלצים קודם עם שגיאות גלויות כדי לוודא ש-cache/epub קיים.
+    if [ -f "catalog_files/tmp/catalog.tar.bz2" ]; then
+        echo "  Extracting catalog archive..."
+        tar xjf catalog_files/tmp/catalog.tar.bz2 -C catalog_files/tmp/
+        echo "  Extraction complete."
+    else
+        echo "  WARNING: catalog.tar.bz2 not found at catalog_files/tmp/"
+    fi
+
+    echo "  Loading catalog into database (this takes a few minutes)..."
     python manage.py updatecatalog
     echo "  Catalog loaded successfully!"
 else
